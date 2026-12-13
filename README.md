@@ -15,33 +15,127 @@ A professional GUI application for calculating card data and automating Proxmark
 * **Terminal Integration**: Launch Proxmark3 in a separate terminal window
 * **Flipper Zero Export**: Save any supported card as a Flipper Zero file (`.rfid`, `.picopass` or `.nfc`) to copy to its SD card and emulate
 
-## Quick Install (Recommended)
+## Installation
 
-The automated installers will install Doppelganger Assistant, required dependencies, and the latest [Iceman fork of Proxmark3](https://github.com/RfidResearchGroup/proxmark3). During installation, you'll be prompted to select your Proxmark3 device type for optimal configuration.
-
-### macOS
-
-```sh
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/tweathers-sec/doppelganger_assistant/main/installers/doppelganger_install_macos.sh)"
-```
-
-### Linux
-
-```bash
-curl -sSL https://raw.githubusercontent.com/tweathers-sec/doppelganger_assistant/main/installers/doppelganger_install_linux.sh | sudo bash
-```
+These steps install this fork, which adds [Flipper Zero export](#flipper-zero-export). The upstream installers and release downloads install the original app without it, so the app is built from this repository.
 
 ### Windows (WSL)
 
-Open **PowerShell as Administrator** and run:
+1. Open **PowerShell as Administrator** and run the installer. It sets up WSL2 with Ubuntu, USB passthrough for the Proxmark3, the Proxmark3 software and desktop shortcuts. It needs physical hardware, not a virtual machine.
 
-```powershell
-irm https://raw.githubusercontent.com/tweathers-sec/doppelganger_assistant/main/installers/doppelganger_install_windows.ps1 | iex
+   ```powershell
+   irm https://raw.githubusercontent.com/tsuinami-1112/doppelganger_assistant/main/installers/doppelganger_install_windows.ps1 | iex
+   ```
+
+   - Choose **Ubuntu 24.04**. If it asks you to reboot, reboot, run the same command again and answer **y** to re-install.
+   - It builds the Proxmark3 firmware for an **RDV4 with Blueshark** without asking. Answer **y** to "Flash Proxmark3 firmware?" only if that is your device, and plug it in first. Otherwise answer **N** and see [Proxmark3 firmware on Windows](#proxmark3-firmware-on-windows).
+
+2. The installer puts the upstream app into WSL. To replace it with this fork, open WSL with `wsl -d Ubuntu-doppelganger_assistant` and run [Build the app](#build-the-app).
+
+3. Start the app from the **Launch Doppelganger Assistant** desktop shortcut. Flipper Zero files are saved to `\\wsl.localhost\Ubuntu-doppelganger_assistant\home\doppelganger\doppelganger_flipper`.
+
+#### Proxmark3 firmware on Windows
+
+To flash later (for example, if the Proxmark3 wasn't plugged in during the installer), plug it in and run the command at the end of this section. Don't re-run the installer for this: it wipes WSL and starts over.
+
+For any model other than an RDV4 with Blueshark, first rebuild Proxmark3 inside WSL for your device (`easy-512kb` or `rdv4-no-blueshark`). Answer **n** to reinstalling Doppelganger Assistant and **y** to reinstalling Proxmark3:
+
+```bash
+bash /mnt/c/doppelganger_assistant/wsl_doppelganger_install.sh --device easy-512kb
 ```
 
-**Note:** The installer will prompt you to select between **Ubuntu 24.04 LTS (Noble)** (recommended) or **Kali Linux**. It will automatically detect existing installations and prompt you to update. If a reboot is required to enable WSL features, you'll be prompted. Simply run the same command again after rebooting.
+To flash, plug in the Proxmark3 and run this in a new PowerShell window as Administrator:
 
-⚠️ IMPORTANT: WSL2 does not support running inside nested virtual machines. The installer automatically detects and prevents installation in such environments. To proceed, install on physical hardware.
+```powershell
+powershell -ExecutionPolicy Bypass -File C:\doppelganger_assistant\proxmark_flash.ps1
+```
+
+### Linux and Raspberry Pi
+
+For Ubuntu, Debian, Kali and Raspberry Pi OS on x86-64 or 64-bit ARM. On a Raspberry Pi 5, use a 64-bit OS.
+
+1. [Build the app](#build-the-app).
+2. Build and install Proxmark3 (Iceman):
+
+   ```bash
+   sudo apt install --no-install-recommends -y git ca-certificates build-essential pkg-config \
+     libreadline-dev gcc-arm-none-eabi libnewlib-dev qtbase5-dev \
+     libbz2-dev liblz4-dev libbluetooth-dev libpython3-dev libssl-dev libgd-dev
+   git clone https://github.com/RfidResearchGroup/proxmark3.git ~/src/proxmark3
+   cd ~/src/proxmark3 && cp Makefile.platform.sample Makefile.platform
+   nano Makefile.platform   # set your device, see below
+   make clean && make -j$(nproc) && sudo make install PREFIX=/usr/local
+   sudo usermod -aG dialout $USER   # serial port access; log out and back in afterwards
+   ```
+
+   In `Makefile.platform`, set the lines for your device and comment out any other `PLATFORM=` line:
+   - **RDV4 with Blueshark:** `PLATFORM=PM3RDV4` and `PLATFORM_EXTRAS=BTADDON`
+   - **RDV4 without Blueshark:** `PLATFORM=PM3RDV4`
+   - **Proxmark3 Easy (512KB):** `PLATFORM=PM3GENERIC` and `PLATFORM_SIZE=512`
+
+   Then plug in the Proxmark3 and flash the matching firmware with `pm3-flash-all`.
+
+3. Start the app with `doppelganger_assistant`.
+
+### macOS
+
+Install the Xcode Command Line Tools (`xcode-select --install`) and [Homebrew](https://brew.sh) first.
+
+```bash
+brew install go && brew install --cask xquartz
+brew tap RfidResearchGroup/proxmark3
+brew install --HEAD --with-blueshark rfidresearchgroup/proxmark3/proxmark3
+git clone https://github.com/tsuinami-1112/doppelganger_assistant.git ~/src/doppelganger_assistant
+cd ~/src/doppelganger_assistant/src
+go mod init doppelganger_assistant && go get fyne.io/fyne/v2@v2.8.4 && go mod tidy
+go build -o doppelganger_assistant . && sudo mkdir -p /usr/local/bin && sudo install -m 0755 doppelganger_assistant /usr/local/bin/
+```
+
+The third line installs Proxmark3 for an RDV4 with Blueshark. Use `--HEAD` alone for an RDV4 without Blueshark, or `--HEAD --with-generic` for a Proxmark3 Easy. Start the app with `doppelganger_assistant`.
+
+### Build the app
+
+The Windows (inside WSL), Linux and Raspberry Pi steps use this. It installs Go from go.dev, because the Fyne GUI library needs Go 1.26 or newer, and pins Fyne to the tested version.
+
+```bash
+sudo apt update && sudo apt install -y git curl build-essential pkg-config xterm \
+  libgl1-mesa-dev xorg-dev libwayland-dev libxkbcommon-dev
+curl -fsSL "https://go.dev/dl/go1.27.5.linux-$(dpkg --print-architecture).tar.gz" -o /tmp/go.tgz \
+  && sudo rm -rf /usr/local/go && sudo tar -C /usr/local -xzf /tmp/go.tgz && rm /tmp/go.tgz
+sudo ln -sf /usr/local/go/bin/go /usr/local/bin/go
+git clone https://github.com/tsuinami-1112/doppelganger_assistant.git ~/src/doppelganger_assistant
+cd ~/src/doppelganger_assistant/src
+go mod init doppelganger_assistant && go get fyne.io/fyne/v2@v2.8.4 && go mod tidy
+go build -o doppelganger_assistant . && sudo install -m 0755 doppelganger_assistant /usr/local/bin/
+```
+
+To confirm this fork is installed, run the command below. It should print a `FLIPPER ZERO` block; the upstream app rejects `-f`.
+
+```bash
+doppelganger_assistant -t prox -bl 26 -fc 123 -cn 4567 -f
+```
+
+### Updating
+
+Run this (on Windows, inside WSL):
+
+```bash
+cd ~/src/doppelganger_assistant && git pull && cd src && go mod tidy && go build -o doppelganger_assistant . && sudo install -m 0755 doppelganger_assistant /usr/local/bin/
+```
+
+Ignore the app's "Update Available" popup, which refers to the upstream app. On Windows, don't run `wsl_update.ps1`: it replaces this fork with the upstream app. If that happens, run the command above.
+
+To update Proxmark3 on Linux or in WSL, run `cd ~/src/proxmark3 && git pull && make clean && make -j$(nproc) && sudo make install PREFIX=/usr/local`. On macOS, run `brew upgrade --fetch-HEAD proxmark3`. Then flash it with `pm3-flash-all`, or with `proxmark_flash.ps1` on Windows.
+
+### Uninstalling
+
+- **Windows:** in PowerShell as Administrator, run the command below. It removes the WSL environment, `C:\doppelganger_assistant`, the desktop shortcuts and usbipd.
+
+  ```powershell
+  powershell -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/tsuinami-1112/doppelganger_assistant/main/scripts/uninstall.ps1 | iex"
+  ```
+
+- **Linux, Raspberry Pi and macOS:** run `sudo rm /usr/local/bin/doppelganger_assistant && rm -rf ~/src/doppelganger_assistant`. To remove Proxmark3, run `sudo make uninstall PREFIX=/usr/local` in `~/src/proxmark3` (Linux), or `brew uninstall proxmark3` (macOS).
 
 ## What Doppelgänger Assistant Can Do
 
@@ -127,7 +221,7 @@ Doppelgänger Assistant works with the [Iceman fork of Proxmark3](https://github
 * **Proxmark3 RDV4** - With or without Blueshark Bluetooth addon
 * **Proxmark3 Easy (512KB)** - Generic platform support
 
-The automated installers will prompt you to select your device type during installation for optimal configuration.
+Set your device type when you install Proxmark3 (see [Installation](#installation)).
 
 ## Corporate PACS Card Types
 
@@ -167,250 +261,6 @@ Supported technologies include:
 * PIV (UID Only - As that is what is provided via the readers wiegand output)
 * MIFARE (UID Only - As that is what is provided via the readers wiegand output)
 
-## Detailed Installation Instructions
-
-### Manual MacOS Installation
-
-1. Download the appropriate DMG file for your architecture from the [release page](https://github.com/tweathers-sec/doppelganger_assistant/releases):
-   - Apple Silicon (M1/M2/M3): `doppelganger_assistant_darwin_arm64.dmg`
-   - Intel: `doppelganger_assistant_darwin_amd64.dmg`
-
-2. Open the DMG file and drag `doppelganger_assistant.app` to your `/Applications` folder
-
-3. Remove quarantine attributes:
-   ```sh
-   xattr -cr /Applications/doppelganger_assistant.app
-   ```
-
-4. Create a command-line alias by adding to your shell profile (`~/.zshrc` or `~/.zprofile`):
-   ```sh
-   alias doppelganger_assistant='/Applications/doppelganger_assistant.app/Contents/MacOS/doppelganger_assistant'
-   ```
-
-5. Reload your shell:
-   ```sh
-   source ~/.zshrc
-   ```
-
-### Manual Linux Installation
-
-**Option 1: Using .deb package (Debian/Ubuntu/Kali - Recommended)**
-
-1. Install dependencies:
-   ```sh
-   sudo apt update && sudo apt upgrade -y
-   sudo apt install libgl1 xterm wget -y
-   ```
-
-2. Download and install the .deb package for your architecture:
-   ```sh
-   # For x86_64/amd64 systems:
-   wget https://github.com/tweathers-sec/doppelganger_assistant/releases/latest/download/doppelganger_assistant_linux_amd64.deb
-   sudo dpkg -i doppelganger_assistant_linux_amd64.deb
-   
-   # For ARM64 systems:
-   wget https://github.com/tweathers-sec/doppelganger_assistant/releases/latest/download/doppelganger_assistant_linux_arm64.deb
-   sudo dpkg -i doppelganger_assistant_linux_arm64.deb
-   ```
-
-3. Fix any missing dependencies (if needed):
-   ```sh
-   sudo apt-get install -f -y
-   ```
-
-**Option 2: Using tar.xz archive (Other distributions)**
-
-1. Install dependencies:
-   ```sh
-   sudo apt update && sudo apt upgrade -y
-   sudo apt install libgl1 xterm make git wget -y
-   ```
-
-2. Download and install for your architecture:
-   ```sh
-   # For x86_64/amd64 systems:
-   wget https://github.com/tweathers-sec/doppelganger_assistant/releases/latest/download/doppelganger_assistant_linux_amd64.tar.xz
-   
-   # For ARM64 systems:
-   wget https://github.com/tweathers-sec/doppelganger_assistant/releases/latest/download/doppelganger_assistant_linux_arm64.tar.xz
-   
-   # Extract and install:
-   tar xvf doppelganger_assistant_linux_*.tar.xz
-   cd doppelganger_assistant
-   sudo make install
-   cd ..
-   rm -rf doppelganger_assistant
-   ```
-
-To launch the Doppelganger Assistant GUI:
-
-```sh
-doppelganger_assistant
-```
-
-### Manual Windows (WSL) Installation
-
-1. **Enable WSL and install a Linux distribution**. Open PowerShell as Administrator:
-   ```powershell
-   # For Ubuntu 24.04 LTS (recommended):
-   wsl --install -d Ubuntu-24.04
-   
-   # OR for Kali Linux:
-   wsl --install -d kali-linux
-   ```
-
-2. **Reboot Windows**. After reboot, WSL will finish setup. When prompted, create a username and password for your Linux environment.
-
-3. **Install Doppelganger Assistant** (inside WSL):
-   ```sh
-   sudo apt update && sudo apt upgrade -y
-   sudo apt install libgl1 xterm wget -y
-   
-   # For x86_64/amd64 systems:
-   wget https://github.com/tweathers-sec/doppelganger_assistant/releases/latest/download/doppelganger_assistant_linux_amd64.deb
-   sudo dpkg -i doppelganger_assistant_linux_amd64.deb
-   
-   # For ARM64 systems:
-   wget https://github.com/tweathers-sec/doppelganger_assistant/releases/latest/download/doppelganger_assistant_linux_arm64.deb
-   sudo dpkg -i doppelganger_assistant_linux_arm64.deb
-   ```
-
-4. **Install Proxmark3 dependencies**:
-   ```sh
-   sudo apt install --no-install-recommends -y git ca-certificates build-essential pkg-config \
-   libreadline-dev gcc-arm-none-eabi libnewlib-dev qtbase5-dev \
-   libbz2-dev liblz4-dev libbluetooth-dev libpython3-dev libssl-dev libgd-dev
-   ```
-
-5. **Clone and build Proxmark3**:
-   ```sh
-   mkdir -p ~/src && cd ~/src
-   git clone https://github.com/RfidResearchGroup/proxmark3.git
-   cd proxmark3
-   
-   # Configure for your Proxmark3 device type:
-   cp Makefile.platform.sample Makefile.platform
-   
-   # Edit Makefile.platform for your device:
-   # - For RDV4 with Blueshark: Uncomment PLATFORM=PM3RDV4 and PLATFORM_EXTRAS=BTADDON
-   # - For RDV4 without Blueshark: Uncomment PLATFORM=PM3RDV4 only
-   # - For Proxmark3 Easy (512KB): Uncomment PLATFORM=PM3GENERIC and PLATFORM_SIZE=512
-   nano Makefile.platform
-   
-   # Build and install
-   make clean && make -j$(nproc)
-   sudo make install PREFIX=/usr/local
-   ```
-
-6. **Install USBipd** (from Windows PowerShell as Administrator):
-   ```powershell
-   winget install --interactive --exact dorssel.usbipd-win
-   ```
-
-7. **Connect Proxmark3 to WSL** (from Windows cmd.exe or PowerShell as Administrator):
-   ```powershell
-   usbipd list                         # List USB devices - find your Proxmark3 (VID: 9ac4)
-   usbipd bind --busid 9-1             # Replace 9-1 with your Proxmark3's busid
-   usbipd attach --wsl --busid 9-1     # Attach to WSL
-   ```
-
-To launch Doppelganger Assistant:
-```sh
-doppelganger_assistant
-```
-
-## Updating
-
-### Updating Windows (WSL) Installation
-
-#### Automated Update (Recommended)
-
-Run the update script from the installation directory:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File C:\doppelganger_assistant\wsl_update.ps1
-```
-
-Or download and run directly from GitHub:
-
-```powershell
-powershell -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/tweathers-sec/doppelganger_assistant/main/scripts/wsl_update.ps1 | iex"
-```
-
-The update script will:
-- Download the latest Doppelganger Assistant binary
-- Update all scripts and installers from the repository
-- Update and rebuild Proxmark3 from source
-- Preserve your WSL configuration and settings
-
-### Updating macOS or Linux Installation
-
-Re-run the installer script. It will detect the existing installation and prompt you to update:
-
-**macOS:**
-```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/tweathers-sec/doppelganger_assistant/main/installers/doppelganger_install_macos.sh)
-```
-
-**Linux:**
-```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/tweathers-sec/doppelganger_assistant/main/installers/doppelganger_install_linux.sh)
-```
-
-## Uninstallation
-
-### Uninstalling from Windows (WSL)
-
-#### Automated Uninstall (Recommended)
-
-Download and run the uninstaller directly from GitHub:
-
-```powershell
-powershell -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/tweathers-sec/doppelganger_assistant/main/scripts/uninstall.ps1 | iex"
-```
-
-#### Manual Uninstall
-
-If you have Doppelganger Assistant installed, run the uninstall script:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File C:\doppelganger_assistant\uninstall.ps1
-```
-
-The uninstaller will:
-- Stop and unregister WSL distributions (Kali-doppelganger_assistant or Ubuntu-doppelganger_assistant)
-- Remove all files from `C:\doppelganger_assistant`
-- Delete the desktop shortcut
-- Uninstall usbipd (it will be reinstalled if you run the installer again)
-
-**Note:** The script automatically relocates itself to a temporary directory to ensure clean removal of the installation directory.
-
-### Uninstalling from macOS
-
-To uninstall from macOS:
-
-```bash
-sudo rm -rf /Applications/doppelganger_assistant.app
-sudo rm /usr/local/bin/doppelganger_assistant
-```
-
-### Uninstalling from Linux
-
-**If installed via .deb package:**
-
-```bash
-sudo apt remove doppelganger-assistant
-```
-
-**If installed via tar.xz archive:**
-
-```bash
-sudo rm /usr/local/bin/doppelganger_assistant
-rm -f ~/.local/share/applications/doppelganger_assistant.desktop
-rm -f ~/Desktop/doppelganger_assistant.desktop
-sudo rm /usr/share/pixmaps/doppelganger_assistant.png
-```
-
 ## Development
 
 ### Building from Source
@@ -419,7 +269,7 @@ To build Doppelganger Assistant from source:
 
 ```bash
 # Clone the repository
-git clone https://github.com/tweathers-sec/doppelganger_assistant.git
+git clone https://github.com/tsuinami-1112/doppelganger_assistant.git
 cd doppelganger_assistant
 
 # Build for current platform
